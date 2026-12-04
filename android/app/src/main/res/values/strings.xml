@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Ta-da!</string>
+    <string name="title_activity_main">Ta-da!</string>
+    <string name="package_name">app.tada.tasks</string>
+    <string name="custom_url_scheme">app.tada.tasks</string>
+</resources>

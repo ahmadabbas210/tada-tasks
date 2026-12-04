@@ -1,0 +1,86 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Copy web app into Android project
+        run: npx cap sync android
+
+      - name: Restore signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.TADA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > android/app/tada-debug.keystore
+            echo "Using the fixed Ta-da signing key"
+          else
+            echo "::warning::TADA_KEYSTORE_BASE64 secret not set. Using a temporary key, so updates may need an uninstall first."
+          fi
+
+      - name: Build APK
+        working-directory: android
+        env:
+          TADA_KEYSTORE_PASSWORD: ${{ secrets.TADA_KEYSTORE_PASSWORD }}
+          TADA_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Tada.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tada-apk
+          path: Tada.apk
+          if-no-files-found: error
+
+      - name: Publish as the "latest" release (easy phone download)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest Tada.apk \
+            --target "${{ github.sha }}" \
+            --title "Ta-da! latest build (#${{ github.run_number }})" \
+            --notes "Download **Tada.apk** below on your Android phone and open it to install. Built from commit ${{ github.sha }}."
